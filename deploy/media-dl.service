@@ -1,0 +1,19 @@
+[Unit]
+Description=media-dl API (yt-dlp / gallery-dl download service)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/projects/media-dl
+EnvironmentFile=-/etc/media-dl.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/root/projects/media-dl/.venv/bin/python -m app.server
+Restart=on-failure
+RestartSec=3
+# stop yt-dlp and ffmpeg child processes together with the service
+KillMode=control-group
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

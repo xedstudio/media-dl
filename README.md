@@ -1,0 +1,174 @@
+# media-dl
+
+Headless download service for **video / audio / galleries** from YouTube, Instagram, X (Twitter)
+and 1000+ other sites. REST + WebSocket API and a CLI share one engine:
+[yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://github.com/mikf/gallery-dl)
+and `ffmpeg` for merging/conversion.
+
+## Quick start
+
+```bash
+cd /root/projects/media-dl
+./setup.sh      # first run: venv + dependencies + ffmpeg
+./run.sh        # start the API in the foreground (http://127.0.0.1:8765)
+```
+
+**YouTube prerequisites:** Node.js (v20+) and the `yt-dlp-ejs` package (installed by `setup.sh`).
+Recent yt-dlp releases solve YouTube's JS challenges with Node.js +
+[EJS](https://github.com/yt-dlp/yt-dlp/wiki/EJS); without them formats are missing and downloads
+fail with `403 Forbidden` or "Requested format is not available".
+
+### As a service (systemd)
+
+```bash
+./deploy/install.sh              # installs /etc/systemd/system/media-dl.service and starts it
+systemctl status media-dl
+journalctl -u media-dl -f
+systemctl restart media-dl       # after changing settings
+```
+
+Settings live in `/etc/media-dl.env` (template: `deploy/media-dl.env.example`).
+
+## Public access — `https://api.xedstudio.com/media/`
+
+The service listens on `127.0.0.1:8765` only. Caddy (`/etc/caddy/Caddyfile`, behind Cloudflare)
+exposes it under the `/media/*` prefix. `/etc/media-dl.env` sets `API_TOKEN` and `ROOT_PATH=/media`.
+
+```bash
+TOKEN=...   # API_TOKEN from /etc/media-dl.env
+curl -H "X-API-Token: $TOKEN" -X POST https://api.xedstudio.com/media/api/download \
+  -H 'Content-Type: application/json' -d '{"url":"https://youtu.be/VIDEO_ID","wait":true,"timeout":90}'
+# WebSocket: wss://api.xedstudio.com/media/api/ws?token=$TOKEN
+# Docs (no token needed): https://api.xedstudio.com/media/api/docs
+```
+
+Cloudflare cuts a single request at ~100 s (HTTP 524): keep `timeout` below 90 when using
+`wait=true` from outside; for long downloads start the job and follow it with
+`GET /api/jobs/{id}` or the WebSocket.
+
+To rotate the token, change it in both `/etc/media-dl.env` and `/etc/caddy/xed.env`, then run
+`systemctl restart media-dl && systemctl reload caddy`.
+
+## API
+
+Interactive docs: `/api/docs` (OpenAPI: `/api/openapi.json`). REST and WebSocket share one queue.
+
+### REST
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/api/download` | `{"url": "…" \| ["…"], "mode": "video\|audio", "quality": "1080", "wait": false, "timeout": 600}` |
+| `GET` | `/api/jobs?status=done` | Job list (optional status filter) |
+| `GET` | `/api/jobs/{id}?wait=true&timeout=600` | Job state; `wait=true` long-polls until it finishes |
+| `DELETE` | `/api/jobs/{id}` | Cancel (queued or running) |
+| `POST` | `/api/jobs/clear` | Drop finished / failed / cancelled jobs from the list |
+| `GET` | `/api/files` | Downloaded files |
+| `GET` | `/api/file/{path}` | Download a file (`?inline=true` for playback, Range supported) |
+| `DELETE` | `/api/file/{path}` | Delete a file |
+| `POST` | `/api/files/delete` | `{"paths": [...]}` batch delete |
+| `GET` | `/api/health` | Versions, ffmpeg/JS/EJS/cookie/proxy status, free space (no token) |
+
+Job status: `queued → running → done | error | cancelled`. Each job has a `links` field with
+direct `/api/file/...` URLs of its files.
+
+```bash
+# download and get the result in one request
+curl -s -X POST localhost:8765/api/download -H 'Content-Type: application/json' \
+  -d '{"url":"https://youtu.be/VIDEO_ID","quality":"720","wait":true}'
+
+# start in the background, then wait
+id=$(curl -s -X POST localhost:8765/api/download -H 'Content-Type: application/json' \
+  -d '{"url":"https://x.com/…/status/…","mode":"audio"}' | jq -r '.jobs[0].id')
+curl -s "localhost:8765/api/jobs/$id?wait=true"
+```
+
+Error codes: `400` bad request/path, `401` token, `404` not found, `429` queue full.
+
+### WebSocket — `/api/ws`
+
+On connect you get `{"type":"snapshot","jobs":[…]}`, then `{"type":"job","job":{…}}` on every
+change and `{"type":"removed","id":"…"}` for dropped jobs. Watch specific jobs with
+`/api/ws?job=ID1&job=ID2`.
+
+Commands on the same socket (`ref` is optional and echoed back):
+
+```json
+{"action":"download","url":"https://youtu.be/…","mode":"video","quality":"1080","ref":"r1"}
+{"action":"cancel","id":"…"}
+{"action":"jobs"}
+{"action":"clear"}
+{"action":"ping"}
+```
+
+Replies: `submitted`, `cancelled`, `snapshot`, `cleared`, `pong`, `error`.
+Example client: `./.venv/bin/python tests/ws_client.py "https://youtu.be/…" [ws-url]`.
+
+## CLI
+
+```bash
+./.venv/bin/python cli.py "https://youtu.be/VIDEO_ID"            # best video up to 1080p
+./.venv/bin/python cli.py --audio "https://youtu.be/VIDEO_ID"    # mp3
+./.venv/bin/python cli.py -q 720 URL1 URL2
+./.venv/bin/python cli.py --list urls.txt                        # one URL per line
+./.venv/bin/python cli.py -o /path/to/folder URL
+```
+
+## Folder layout
+
+```
+downloads/
+  YouTube/            video files
+  YouTube/Audio/      mp3 files
+  Instagram/  X/  TikTok/ …
+  Other/              unrecognised sites (file name carries a URL hash)
+  .tmp/<job-id>/      in-progress temp files (hidden from the API, removed when done)
+cookies/cookies.txt   optional, Netscape format
+```
+
+## Instagram / private content (cookies)
+
+Export cookies from a logged-in browser (e.g. the "Get cookies.txt LOCALLY" extension) as
+`cookies/cookies.txt`. When the file exists it is used automatically (`/api/health` shows
+`"cookies": true`). If yt-dlp fails on Instagram, gallery-dl is tried as a fallback
+(carousels / image posts).
+
+## Settings (environment variables)
+
+| Variable | Default | Description |
+|---|---|---|
+| `HOST` | `127.0.0.1` | Bind address |
+| `PORT` | `8765` | Port |
+| `DOWNLOAD_DIR` | `./downloads` | Download target |
+| `COOKIES_FILE` | `./cookies/cookies.txt` | Cookie file |
+| `MAX_PARALLEL` | `3` | Concurrent downloads |
+| `MAX_QUEUE` | `50` | Max queued + running jobs (429 beyond that) |
+| `PROXY` | — | `http://user:pass@host:port` outbound proxy |
+| `API_TOKEN` | — | If set, all `/api/*` except health/docs/openapi (WS included) need `X-API-Token`, `Authorization: Bearer …` or `?token=` |
+| `ROOT_PATH` | — | Reverse-proxy path prefix (e.g. `/media`); docs and `links` follow it |
+| `GALLERY_TIMEOUT` | `600` | gallery-dl timeout (s) |
+| `SOCKET_TIMEOUT` | `30` | yt-dlp socket timeout (s) |
+| `WS_INTERVAL` | `0.5` | WebSocket change-poll interval (s) |
+| `LOG_LEVEL` | `warning` | uvicorn log level |
+
+## Tests
+
+```bash
+./.venv/bin/python tests/check_invariants.py
+```
+
+No network needed: uses a local HTTP server and fake yt-dlp/gallery-dl. Covers the concurrency
+limit, cancellation, gallery file ownership, parallel downloads of the same URL, the quality cap,
+progress bounds, the queue limit and id uniqueness.
+
+## Troubleshooting
+
+- **"Login required"** → add `cookies/cookies.txt`.
+- **YouTube format errors** → `./.venv/bin/pip install -U yt-dlp yt-dlp-ejs`.
+- **YouTube "403 Forbidden"** → check `node --version` and that `/api/health` shows
+  `"youtube": true`. If it still fails the IP may be blocked: set `PROXY=` in `/etc/media-dl.env`.
+- **Audio/video not merging** → check `ffmpeg -version`.
+- **Stuck download** → `DELETE /api/jobs/{id}` (running jobs are stopped too).
+- **"No downloadable format at (or below) the requested quality"** → the cap is strict; pick a
+  higher quality or `best`.
+
+> Only download content you have the right to download or that the platform allows.
