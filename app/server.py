@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import re
+from . import devices
 import importlib.util
 import json
 import mimetypes
@@ -74,14 +76,29 @@ async def _auth_middleware(request: Request, call_next):  # noqa: ANN001, ANN201
     # With root_path set Starlette may report the prefixed path: check auth on the unprefixed path.
     if ROOT_PATH and (path == ROOT_PATH or path.startswith(ROOT_PATH + "/")):
         path = path[len(ROOT_PATH):] or "/"
-    if API_TOKEN and path.startswith("/api/") and path not in PUBLIC_PATHS:
+    request.state.owner = ""
+    if API_TOKEN and path not in (*PUBLIC_PATHS, "/", "/api/pair"):
+
         supplied = (
             request.headers.get("x-api-token")
             or _bearer(request.headers.get("authorization"))
             or request.query_params.get("token")
         )
         if not _token_ok(supplied):
-            return JSONResponse({"detail": "Unauthorized: API token required."}, status_code=401)
+            owner = await asyncio.to_thread(devices.identify, request.headers.get("x-api-token", ""))
+            if not owner:
+                return JSONResponse({"detail": "Authentication required"}, status_code=401)
+            allowed = (
+                (request.method == "POST" and path == "/api/download")
+                or (
+                    request.method in ("GET", "DELETE")
+                    and re.fullmatch(r"/api/jobs/[0-9a-f]{10}", path)
+                )
+                or (request.method == "GET" and path.startswith("/api/file/"))
+            )
+            if not allowed:
+                return JSONResponse({"detail": "Device access denied"}, status_code=403)
+            request.state.owner = owner
     return await call_next(request)
 
 
@@ -103,7 +120,20 @@ class DeleteBatch(BaseModel):
 # ---------------------------------------------------------------- helpers
 
 
-def _submit(urls_in: str | list[str], mode: str, quality: str) -> list[dict[str, Any]]:
+class PairRequest(BaseModel):
+    code: str = Field(max_length=32)
+    client: Literal["Android", "Chrome"]
+
+
+@app.post("/api/pair")
+def pair(req: PairRequest):
+    result = devices.exchange(req.code, req.client) if API_TOKEN else None
+    if not result:
+        raise HTTPException(401, "Invalid or expired code")
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+def _submit(urls_in: str | list[str], mode: str, quality: str, owner: str = "") -> list[dict[str, Any]]:
     urls = urls_in if isinstance(urls_in, list) else [urls_in]
     urls = [u for u in (str(x).strip() for x in urls) if u]
     if not urls:
@@ -111,7 +141,7 @@ def _submit(urls_in: str | list[str], mode: str, quality: str) -> list[dict[str,
     if quality not in QUALITIES:
         raise HTTPException(400, f"Invalid quality. Options: {', '.join(QUALITIES)}")
     try:
-        jobs = downloader.submit(urls, mode=mode, quality=quality)
+        jobs = downloader.submit(urls, mode=mode, quality=quality, owner=owner)
     except QueueFull as exc:
         raise HTTPException(429, str(exc)) from exc
     if not jobs:
@@ -197,9 +227,9 @@ def health() -> dict[str, Any]:
 
 
 @app.post("/api/download", tags=["jobs"])
-async def download(req: DownloadRequest) -> dict[str, Any]:
+async def download(req: DownloadRequest, request: Request) -> dict[str, Any]:
     """Start downloads. With `wait=true` it waits for the jobs and returns the result."""
-    jobs = await asyncio.to_thread(_submit, req.url, req.mode, req.quality)
+    jobs = await asyncio.to_thread(_submit, req.url, req.mode, req.quality, request.state.owner)
     if not req.wait:
         return {"jobs": [_with_links(j) for j in jobs]}
     snaps, done = await _wait_jobs([j["id"] for j in jobs], req.timeout)
@@ -215,10 +245,10 @@ def jobs(status: str | None = Query(None, description="queued|running|done|error
 
 
 @app.get("/api/jobs/{job_id}", tags=["jobs"])
-async def job(job_id: str, wait: bool = False, timeout: int = Query(600, ge=1, le=MAX_WAIT)) -> dict[str, Any]:
+async def job(job_id: str, request: Request, wait: bool = False, timeout: int = Query(600, ge=1, le=MAX_WAIT)) -> dict[str, Any]:
     """Job state. With `?wait=true` it long-polls until the job finishes."""
     data = downloader.get(job_id)
-    if not data:
+    if not data or (request.state.owner and data.get("owner") != request.state.owner):
         raise HTTPException(404, "Job not found.")
     if wait and data["status"] not in TERMINAL:
         snaps, _ = await _wait_jobs([job_id], timeout)
@@ -227,8 +257,9 @@ async def job(job_id: str, wait: bool = False, timeout: int = Query(600, ge=1, l
 
 
 @app.delete("/api/jobs/{job_id}", tags=["jobs"])
-def cancel(job_id: str) -> dict[str, Any]:
-    if not downloader.get(job_id):
+def cancel(job_id: str, request: Request) -> dict[str, Any]:
+    data = downloader.get(job_id)
+    if not data or (request.state.owner and data.get("owner") != request.state.owner):
         raise HTTPException(404, "Job not found.")
     return {"ok": downloader.cancel(job_id)}
 
@@ -274,9 +305,11 @@ def files() -> dict[str, Any]:
 
 
 @app.get("/api/file/{rel_path:path}", tags=["files"])
-def get_file(rel_path: str, inline: bool = False) -> FileResponse:
+def get_file(rel_path: str, request: Request, inline: bool = False) -> FileResponse:
     """Download a file; `?inline=true` serves it for in-browser playback (Range supported)."""
     target = _safe_path(rel_path)
+    if request.state.owner and not target.is_relative_to(DOWNLOAD_DIR.resolve() / request.state.owner):
+        raise HTTPException(404, "File not found.")
     if not target.is_file():
         raise HTTPException(404, "File not found.")
     media = mimetypes.guess_type(target.name)[0] or "application/octet-stream"

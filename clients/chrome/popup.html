@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Media DL</title>
+<style>
+body{background:#101920;color:#f5fafb;width:320px;margin:20px;font:14px system-ui}
+header,div{display:flex;align-items:center;justify-content:space-between;gap:10px}
+strong{font-size:21px;letter-spacing:-.8px} small,summary{color:#72e6c2}
+input,select,button{box-sizing:border-box;border:1px solid #36505b;border-radius:10px;padding:11px;background:#1a2a34;color:inherit;font:inherit;width:100%;margin:7px 0}
+button{background:#72e6c2;color:#10272a;font-weight:700;cursor:pointer}
+button:disabled{opacity:.55}summary{cursor:pointer}p{overflow-wrap:anywhere;color:#b7cbd4}
+progress{width:100%;accent-color:#72e6c2}
+</style>
+<header><strong>↓ Media DL</strong><small>xedstudio.com</small></header>
+<p>Save from a page or shared link</p>
+<input id="url" type="url" placeholder="Paste a link" aria-label="Media URL">
+<div><select id="mode" aria-label="Format"><option value="video">Video</option><option value="audio">MP3</option></select>
+<select id="quality" aria-label="Resolution"><option value="best">Best available</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></div>
+<button id="start">Download</button>
+<progress hidden max="100"></progress><p role="status"></p>
+<details><summary>Pair device</summary>
+<input id="token" type="password" placeholder="One-time pairing code" aria-label="One-time pairing code"><button id="save">Pair device</button></details>
+<script src="vault.js"></script><script src="popup.js"></script></html>

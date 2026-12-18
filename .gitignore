@@ -6,3 +6,6 @@ cookies/
 .env
 *.env
 !deploy/*.env.example
+/dist/
+/.keys/
+/.devices/

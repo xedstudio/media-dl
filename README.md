@@ -172,3 +172,56 @@ progress bounds, the queue limit and id uniqueness.
   higher quality or `best`.
 
 > Only download content you have the right to download or that the platform allows.
+
+## Device clients
+
+Both clients use https://api.xedstudio.com/media/. Keep the administrator token
+on the server. With API_TOKEN configured, run `media-dl pair` on the server
+(or `./media-dl pair` from this checkout). Enter the code in **Pair device**.
+Generate a separate code per device. Each code replaces the previous one,
+expires after 60 seconds and permits five attempts. Never send it in a URL.
+
+- `media-dl devices` lists device IDs, client labels and creation times in UTC.
+- `media-dl revoke ID` blocks subsequent requests. Existing streams and jobs
+  may finish. Re-pairing creates a new ID, so revoke old IDs separately.
+- The local .devices directory holds SQLite records with SHA-256 digests.
+  Run the CLI as the service user. Keep this directory private.
+- Device keys allow download submission and reading only that device's jobs
+  and files. Administrator credentials retain full access. Server copies remain.
+- Android uses Keystore AES-GCM. Chrome stores ciphertext and a non-exportable
+  Web Crypto key in IndexedDB. A compromised device or extension can still use
+  the credential. Updating from 1.0 removes the old plaintext token locally.
+  Rotate the old shared token if it was exposed.
+
+### Chrome 120+ (desktop)
+
+Load `clients/chrome` from chrome://extensions with Developer mode and **Load unpacked**.
+Alternatively unpack `dist/media-dl-chrome.zip` first. Open Media DL and enter the code
+under **Pair device**. Open a post, choose video or MP3 and click **Download**.
+The right-click menu on pages and links reuses your last selection. Run one job
+at a time. The popup can close during processing. The check mark means Chrome
+accepted the downloads. Check chrome://downloads for final transfer status.
+
+### Android 10+
+
+Install the signed `dist/media-dl.apk`. From Instagram or another app choose
+**Share → More → Media DL** for a text link. Pair in Media DL before sharing. Shares start a background download without opening the main screen. Unpaired devices show a reminder and require sharing again. For manually pasted URLs, tap **Download video**. Allow notifications to follow progress.
+You can also paste a URL manually. Files appear in **Downloads / Media DL**.
+Sharing a raw video attachment is not supported.
+
+### Build and test
+
+Use JDK 17, Android SDK platform 35 and Build Tools 35.0.0. Set ANDROID_HOME,
+or supply ANDROID_JAR and BUILD_TOOLS. Keep the same private signing key for
+updates. Set KEYSTORE and KEY_PASSWORD for distribution builds. With no overrides
+the script generates a local development key under ~/.android.
+
+```bash
+mkdir -p dist
+python3 -m zipfile -c dist/media-dl-chrome.zip clients/chrome/*
+clients/android/build.sh
+.venv/bin/python tests/pairing.py
+node tests/chrome.test.cjs
+javac -d dist clients/android/SharedLink.java tests/SharedLinkTest.java
+java -cp dist com.xedstudio.mediadl.SharedLinkTest
+```

@@ -145,6 +145,7 @@ class Job:
     error: str = ""
     created_at: float = field(default_factory=time.time)
     finished_at: float | None = None
+    owner: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         d = self.__dict__.copy()
@@ -190,7 +191,7 @@ class Downloader:
 
     # -- public api ------------------------------------------------
 
-    def submit(self, urls: list[str], mode: str = "video", quality: str = "1080") -> list[Job]:
+    def submit(self, urls: list[str], mode: str = "video", quality: str = "1080", owner: str = "") -> list[Job]:
         cleaned: list[tuple[str, str, str]] = []
         for raw in urls:
             url = clean_url(raw)
@@ -213,7 +214,7 @@ class Downloader:
                 while jid in self.jobs:  # under the lock: uniqueness guaranteed
                     jid = uuid.uuid4().hex[:10]
                 job = Job(
-                    id=jid,
+                    id=jid, owner=owner,
                     url=url,
                     mode="audio" if mode == "audio" else "video",
                     quality=quality if quality in QUALITIES else "1080",
@@ -356,7 +357,7 @@ class Downloader:
 
         # Audio jobs go to a separate subfolder so audio extraction cannot collide
         # with (and delete) the mp4 of the same video.
-        source_dir = DOWNLOAD_DIR / job.source / ("Audio" if job.mode == "audio" else "")
+        source_dir = DOWNLOAD_DIR / job.owner / job.source / ("Audio" if job.mode == "audio" else "")
         source_dir.mkdir(parents=True, exist_ok=True)
         # Per-job temp dir: parallel jobs for the same URL cannot collide.
         # It is under DOWNLOAD_DIR, so the final move is an atomic same-FS rename.
@@ -513,7 +514,7 @@ class Downloader:
     def _run_gallery_dl(self, job: Job) -> None:
         exe = Path(sys.executable).with_name("gallery-dl")
         cmd = [str(exe) if exe.exists() else "gallery-dl"]
-        folder = DOWNLOAD_DIR / job.source
+        folder = DOWNLOAD_DIR / job.owner / job.source
         folder.mkdir(parents=True, exist_ok=True)
         skip = {".part", ".ytdl", ".temp"}
         # Snapshot the folder before the job: only files created by this job count
