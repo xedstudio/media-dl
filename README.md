@@ -204,11 +204,30 @@ expires after 60 seconds and permits five attempts. Never send it in a URL.
 ### Chrome 120+ (desktop)
 
 Load `clients/chrome` from chrome://extensions with Developer mode and **Load unpacked**.
-Alternatively unpack `dist/media-dl-chrome.zip` first. Open Media DL and enter the code
-under **Pair device**. Open a post, choose video or MP3 and click **Download**.
-The right-click menu on pages and links reuses your last selection. Run one job
-at a time. The popup can close during processing. The check mark means Chrome
-accepted the downloads. Check chrome://downloads for final transfer status.
+Alternatively unpack `dist/media-dl-chrome.zip` first. Open the Media DL toolbar icon and enter the
+code under **Pair device** (one-time, run `media-dl pair` on the server).
+
+**Download buttons on the pages themselves** (new in 1.2):
+
+| Site | Where the button appears |
+|---|---|
+| YouTube | in the action row under a video, between Share and Save; over thumbnails on hover (home, search, related) |
+| Instagram | in the like/comment/share row of a post or reel (icon only); over grid tiles on hover |
+| X / Twitter | in the action bar of tweets that contain a video |
+| Kick | next to Follow / Subscribe on a VOD or clip page; over video tiles on hover |
+| TikTok | floating button on a video page; over grid tiles on hover |
+| any of the above | if the site changes its layout and no inline spot is found, a floating button appears bottom-right on media pages |
+
+Click for video using the quality chosen in the popup, **Shift+click for MP3**. The button shows
+progress (`42%`), turns green with **Saved** when Chrome has accepted the files and red with
+**Retry** on a failure (hover for the reason). Several downloads can run at the same time, each
+button tracks its own link. The popup and the right-click menu (**Download with Media DL**, on pages
+and links) work on any site yt-dlp supports. Check chrome://downloads for final transfer status.
+
+The buttons are created inside a closed shadow root so the site's CSS cannot restyle them, and they
+only react to real clicks (`event.isTrusted`), never to events synthesised by page scripts.
+Installing asks for permission to read and change the pages of the listed sites because that is how
+the buttons are injected; nothing from those pages is sent anywhere except the link you click.
 
 ### Android 10+
 
@@ -230,6 +249,8 @@ python3 -m zipfile -c dist/media-dl-chrome.zip clients/chrome/*
 clients/android/build.sh
 .venv/bin/python tests/pairing.py
 node tests/chrome.test.cjs
+# live end-to-end (real Chromium + real sites + real downloads; needs `npm i playwright`):
+PLAYWRIGHT_DIR=/path/to/dir/with/playwright node tests/e2e/extension.e2e.mjs
 javac -d dist clients/android/SharedLink.java tests/SharedLinkTest.java
 java -cp dist com.xedstudio.mediadl.SharedLinkTest
 ```

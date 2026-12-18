@@ -1,12 +1,15 @@
 const el = id => document.getElementById(id);
 const storage = chrome.storage.local;
 async function render() {
-  const {job, message} = await storage.get(['job', 'message']);
-  el('start').disabled = !!job;
+  const {jobs = {}, message} = await storage.get(['jobs', 'message']);
+  const list = Object.values(jobs).sort((a, b) => b.started - a.started);
+  const active = list.filter(job => job.status === 'active');
+  el('start').disabled = false;
   const bar = document.querySelector('progress');
-  bar.hidden = !job;
-  bar.value = job?.progress || 0;
-  document.querySelector('p[role]').textContent = message || '';
+  bar.hidden = !active.length;
+  bar.value = active[0]?.progress || 0;
+  const extra = active.length > 1 ? ' (' + active.length + ' downloads running)' : '';
+  document.querySelector('p[role]').textContent = (message || '') + extra;
 }
 async function init() {
   const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
@@ -36,7 +39,8 @@ async function init() {
   };
   el('start').onclick = async () => {
     await storage.set({mode:el('mode').value, quality:el('quality').value});
-    await chrome.runtime.sendMessage({url:el('url').value.trim()});
+    const reply = await chrome.runtime.sendMessage({type:'download', url:el('url').value.trim()});
+    if (reply && !reply.ok) await storage.set({message:reply.error});
     render();
   };
   chrome.storage.onChanged.addListener(render);

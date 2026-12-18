@@ -1,11 +1,41 @@
 {
   "manifest_version": 3,
   "name": "Media DL",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "minimum_chrome_version": "120",
-  "description": "Save videos and galleries from a tab or link using your Media DL service.",
-  "permissions": ["activeTab", "storage", "downloads", "contextMenus", "alarms"],
-  "host_permissions": ["https://api.xedstudio.com/*"],
-  "action": {"default_popup": "popup.html", "default_title": "Media DL"},
-  "background": {"service_worker": "worker.js"}
+  "description": "Save videos and galleries with one click: download buttons on YouTube, Instagram, X, TikTok and Kick, powered by your Media DL service.",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "downloads",
+    "contextMenus",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://api.xedstudio.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Media DL"
+  },
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.youtube.com/*",
+        "https://*.instagram.com/*",
+        "https://x.com/*",
+        "https://twitter.com/*",
+        "https://*.tiktok.com/*",
+        "https://kick.com/*",
+        "https://*.kick.com/*"
+      ],
+      "js": [
+        "inject.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
 }
