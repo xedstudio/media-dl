@@ -375,6 +375,41 @@ ids = [j.id for j in d.submit(["https://example.com/x", "https://example.com/y",
 core.uuid.uuid4 = _orig_uuid
 check("ids stay unique on uuid collision", len(set(ids)) == 3, str(ids))
 
+# ---------------------------------------------------------------- Kick
+print("Kick) source detection and live-stream guard")
+check("kick.com -> Kick", core.detect_source("https://kick.com/user/videos/abc")[0] == "Kick")
+check("www.kick.com -> Kick", core.detect_source("https://www.kick.com/user")[0] == "Kick")
+check("lookalike hosts are not Kick",
+      all(core.detect_source(u)[0] == "Other" for u in
+          ("https://kick.com.evil.com/a", "https://notkick.com/a", "https://kickstarter.com/a")))
+
+dl, d = new_env("KICK", max_parallel=1)
+
+
+class LiveYDL:
+    def __init__(self, opts):
+        self.opts = opts
+    def __enter__(self):
+        return self
+    def __exit__(self, *a):
+        return False
+    def extract_info(self, url, download=False):
+        return {"id": "live1", "title": "live", "is_live": True}
+    def download(self, urls):
+        raise AssertionError("a live stream must never be downloaded")
+
+
+orig_ydl = yt_dlp.YoutubeDL
+yt_dlp.YoutubeDL = LiveYDL
+j = d.submit(["https://kick.com/somechannel"])[0]
+wait_until(lambda: d.get(j.id)["status"] in ("done", "error"), 10, 0.1)
+yt_dlp.YoutubeDL = orig_ydl
+r = d.get(j.id)
+check("live stream is rejected, not downloaded", r["status"] == "error" and "Live streams" in r["error"], str(r))
+check("offline-channel error is friendly",
+      "not live" in core._short_error(RuntimeError("[kick:live] x: The channel is not currently live")).lower())
+wait_until(lambda: d._active == 0, 5)
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nResult: {PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

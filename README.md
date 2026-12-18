@@ -1,6 +1,6 @@
 # media-dl
 
-Headless download service for **video / audio / galleries** from YouTube, Instagram, X (Twitter)
+Headless download service for **video / audio / galleries** from YouTube, Instagram, X (Twitter), Kick
 and 1000+ other sites. REST + WebSocket API and a CLI share one engine:
 [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://github.com/mikf/gallery-dl)
 and `ffmpeg` for merging/conversion.
@@ -119,11 +119,19 @@ Example client: `./.venv/bin/python tests/ws_client.py "https://youtu.be/…" [w
 downloads/
   YouTube/            video files
   YouTube/Audio/      mp3 files
-  Instagram/  X/  TikTok/ …
+  Instagram/  X/  TikTok/  Kick/ …
   Other/              unrecognised sites (file name carries a URL hash)
   .tmp/<job-id>/      in-progress temp files (hidden from the API, removed when done)
 cookies/cookies.txt   optional, Netscape format
 ```
+
+## Kick
+
+Paste a Kick **VOD** (`kick.com/<channel>/videos/<id>`) or **clip** (`kick.com/<channel>/clips/<id>`)
+link. A channel's `/videos` page downloads its latest VOD. Live streams are rejected on purpose
+(a live job would never finish); an offline channel link returns "This channel is not live".
+Kick rate-limits aggressively: a `429` means wait a bit and retry. VODs can be many GB, so use
+`quality` (e.g. `480`) to keep them smaller.
 
 ## Instagram / private content (cookies)
 

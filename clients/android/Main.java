@@ -291,7 +291,7 @@ public class Main extends Activity implements SharedPreferences.OnSharedPreferen
         LinearLayout card = makeCard(14);
 
         card.addView(label("Download link", 15, C_TEXT, true));
-        TextView sub = label("Share from Instagram, YouTube, X, or paste a URL below.", 13, C_SUB, false);
+        TextView sub = label("Share from Instagram, YouTube, X, Kick, or paste a URL below.", 13, C_SUB, false);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
         slp.topMargin = dp(3);
         card.addView(sub, slp);
@@ -702,7 +702,7 @@ public class Main extends Activity implements SharedPreferences.OnSharedPreferen
 
         if (items.isEmpty()) {
             TextView empty = label(
-                "No downloads yet. Share a Reel, YouTube video, or X post to Media DL — it saves silently in the background without leaving the app.",
+                "No downloads yet. Share a Reel, YouTube video, Kick clip, or X post to Media DL — it saves silently in the background without leaving the app.",
                 13, C_MUTED, false);
             empty.setPadding(dp(16), dp(18), dp(16), dp(18));
             setSurface(empty, C_CARD, C_BORDER, 16, false);

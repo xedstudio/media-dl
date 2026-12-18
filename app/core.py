@@ -63,6 +63,7 @@ SOURCE_RULES: list[tuple[str, str, str]] = [
     (r"(^|\.)(instagram\.com|instagr\.am)$", "Instagram", "◉"),
     (r"(^|\.)(x\.com|twitter\.com|t\.co)$", "X", "𝕏"),
     (r"(^|\.)tiktok\.com$", "TikTok", "♪"),
+    (r"(^|\.)kick\.com$", "Kick", "K"),
     (r"(^|\.)(facebook\.com|fb\.watch)$", "Facebook", "f"),
     (r"(^|\.)(vimeo\.com)$", "Vimeo", "v"),
     (r"(^|\.)(dailymotion\.com|dai\.ly)$", "Dailymotion", "d"),
@@ -475,6 +476,9 @@ class Downloader:
                 if info.get("_type") == "playlist":
                     entries = [e for e in (info.get("entries") or []) if e]
                     info = entries[0] if entries else info
+                if info.get("is_live"):
+                    # A live stream never ends, which would occupy a worker forever.
+                    raise RuntimeError("Live streams are not supported. Use a VOD or clip link.")
                 video_id = str(info.get("id") or "")
                 with self._lock:
                     job.title = info.get("title") or job.title
@@ -632,6 +636,7 @@ def _short_error(exc: Exception) -> str:
         ),
         "private": "Private content. Add cookies/cookies.txt to sign in.",
         "unsupported url": "Unsupported URL.",
+        "not currently live": "This channel is not live. Paste a VOD or clip link instead.",
         "video unavailable": "Video unavailable (removed or restricted).",
         "sign in": "Sign-in required. Add cookies/cookies.txt.",
         "age": "Age-restricted. Add cookies/cookies.txt.",

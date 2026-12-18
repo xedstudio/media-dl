@@ -115,6 +115,7 @@ final class History {
             if (host.contains("youtube.com") || host.contains("youtu.be")) return "YouTube";
             if (host.equals("x.com") || host.endsWith(".x.com") || host.contains("twitter.com")) return "X";
             if (host.contains("tiktok.com")) return "TikTok";
+            if (host.equals("kick.com") || host.endsWith(".kick.com")) return "Kick";
             if (host.contains("reddit.com") || host.contains("redd.it")) return "Reddit";
             return host;
         } catch (Exception e) {
