@@ -205,7 +205,16 @@ expires after 60 seconds and permits five attempts. Never send it in a URL.
 
 Load `clients/chrome` from chrome://extensions with Developer mode and **Load unpacked**.
 Alternatively unpack `dist/media-dl-chrome.zip` first. Open the Media DL toolbar icon and enter the
-code under **Pair device** (one-time, run `media-dl pair` on the server).
+one-time code (run `media-dl pair` on the server). After an update, press reload on the extension's
+card in chrome://extensions.
+
+**The popup** (2.0) has the paste-a-link form, running downloads with progress and cancel, and a
+searchable history (up to 300 entries, filterable by video / MP3). Click a thumbnail to open the file;
+hovering a row offers show in folder, download again, copy link and remove. Removing or clearing only
+forgets the entry, the file stays on disk. The history is kept in this browser only. Updating from
+1.2 imports the files Chrome still remembers, without their original links.
+
+The logo source is `clients/chrome/icons/icon.svg` (`icon-small.svg` for 16 px).
 
 **Download buttons on the pages themselves** (new in 1.2):
 
@@ -221,8 +230,9 @@ code under **Pair device** (one-time, run `media-dl pair` on the server).
 Click for video using the quality chosen in the popup, **Shift+click for MP3**. The button shows
 progress (`42%`), turns green with **Saved** when Chrome has accepted the files and red with
 **Retry** on a failure (hover for the reason). Several downloads can run at the same time, each
-button tracks its own link. The popup and the right-click menu (**Download with Media DL**, on pages
-and links) work on any site yt-dlp supports. Check chrome://downloads for final transfer status.
+button tracks its own link. The popup and the right-click menu (**Media DL → Download video** /
+**Download audio (MP3)**, on pages, links and media) work on any site yt-dlp supports.
+Check chrome://downloads for final transfer status.
 
 The buttons are created inside a closed shadow root so the site's CSS cannot restyle them, and they
 only react to real clicks (`event.isTrusted`), never to events synthesised by page scripts.

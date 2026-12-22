@@ -169,3 +169,48 @@ test('device secret round-trips through a non-exportable AES key', async()=>{
   new Uint8Array(stored.data)[0] ^= 1;
   await assert.rejects(ctx.deviceToken());
 });
+
+test('history keeps what was saved, with its Chrome download ids', async () => {
+  const app = mock(path => path === 'download' ? [200, {jobs:[{id:'h1'}]}]
+    : [200, {status:'done', title:'Zoo', source:'YouTube', size:5, links:['/media/api/file/YouTube/zoo.mp4'], files:['YouTube/zoo.mp4']}]);
+  app.ctx.chrome.downloads.download = async () => 42;
+  await app.ctx.submit(URL1);
+  await app.ctx.poll();
+  const [entry] = app.state.history;
+  assert.equal(entry.title, 'Zoo');
+  assert.equal(entry.site, 'YouTube');
+  assert.equal(entry.files.join(), 'zoo.mp4');
+  assert.equal(entry.downloadIds.join(), '42');
+  assert.equal(JSON.stringify(app.state).includes('test-only'), false);
+});
+
+test('a failed retry never hides the file saved before', async () => {
+  let fail = false, n = 0;
+  const app = mock(path => path === 'download' ? [200, {jobs:[{id:'r' + ++n}]}]
+    : [200, fail ? {status:'error', error:'boom'} : {status:'done', links:['/media/api/file/x.mp4']}]);
+  const save = async () => { await app.ctx.submit(URL1); await app.ctx.poll(); };
+  await save();
+  fail = true; await save(); await save();
+  assert.equal(app.state.history.map(e => e.id + ':' + e.status).join(), 'r3:error,r1:done');
+  fail = false; await save();
+  assert.equal(app.state.history.map(e => e.id).join(), 'r4');
+});
+
+test('cancelling removes the job, tells the server and records nothing', async () => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const deleted = [];
+  const app = mock(async (path, opts) => {
+    if (path === 'download') return [200, {jobs:[{id:'c1'}]}];
+    if (opts.method === 'DELETE') { deleted.push(path); return [200, {ok:true}]; }
+    await gate;
+    return [200, {status:'cancelled'}];
+  });
+  await app.ctx.submit(URL1);
+  await app.ctx.cancel('c1');
+  release();
+  await app.ctx.poll();
+  assert.deepEqual(deleted, ['jobs/c1']);
+  assert.equal(app.state.jobs.c1, undefined);
+  assert.equal(app.state.history, undefined);
+});

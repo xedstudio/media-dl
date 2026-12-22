@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Media DL",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "minimum_chrome_version": "120",
-  "description": "Save videos and galleries with one click: download buttons on YouTube, Instagram, X, TikTok and Kick, powered by your Media DL service.",
+  "description": "Save videos and galleries with one click from YouTube, Instagram, X, TikTok and Kick, with a searchable download history.",
   "permissions": [
     "activeTab",
     "storage",
     "downloads",
+    "downloads.open",
     "contextMenus",
     "alarms"
   ],
@@ -16,7 +17,13 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Media DL"
+    "default_title": "Media DL",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
   },
   "background": {
     "service_worker": "worker.js"
@@ -37,5 +44,11 @@
       ],
       "run_at": "document_idle"
     }
-  ]
+  ],
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
 }

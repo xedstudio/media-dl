@@ -44,13 +44,12 @@ async function pair() {
   const code = out.match(/:\s*([0-9A-F]{8,})/i)[1];
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extId}/popup.html`);
-  await page.evaluate(() => { document.querySelector('details').open = true; });
   await page.fill('#token', code);
   await page.click('#save');
-  await page.waitForFunction(() => /Device/.test(document.querySelector('summary').textContent), null, {timeout: 15000});
-  const label = await page.locator('summary').textContent();
+  await page.waitForFunction(() => /device \w+/.test(document.querySelector('#device').textContent), null, {timeout: 15000});
+  const label = await page.locator('#device').textContent();
   await page.close();
-  return label.match(/Device (\w+)/)[1];
+  return label.match(/device (\w+)/)[1];
 }
 
 async function open(url, wait = 4000) {
@@ -235,17 +234,24 @@ const scenarios = {
     const page = await context.newPage();
     await page.goto(`chrome-extension://${extId}/popup.html`);
     await page.fill('#url', 'https://www.youtube.com/watch?v=jNQXAC9IVRw');
-    await page.selectOption('#mode', 'audio');
+    await page.click('label[for=mode-audio]');
     ok('quality picker is disabled for MP3', await page.locator('#quality').isDisabled());
     await page.click('#start');
-    await page.waitForFunction(() => /Sent to Chrome Downloads/.test(document.querySelector('p[role]').textContent), null, {timeout: 120000})
+    await page.waitForFunction(() => /Sent to Chrome Downloads/.test(document.querySelector('#status').textContent), null, {timeout: 120000})
       .catch(() => {});
-    const text = await page.locator('p[role]').textContent();
+    const text = await page.locator('#status').textContent();
     ok('popup reports the finished download', /Sent to Chrome Downloads/.test(text), text);
     const jobs = Object.values(await jobsInExtension());
     ok('job was submitted as audio', jobs.some(j => j.mode === 'audio' && j.status === 'done'), JSON.stringify(jobs));
     const dl = await worker.evaluate(async () => (await chrome.downloads.search({orderBy: ['-startTime'], limit: 1}))[0]);
     ok('an .mp3 file was downloaded', /\.mp3$/i.test(dl?.filename || dl?.url || '') || /\.mp3/.test(decodeURIComponent(dl?.url || '')), JSON.stringify(dl));
+    const row = page.locator('#history .item').first();
+    const meta = await row.textContent();
+    ok('the download is listed in the history with its title', /Me at the zoo/.test(meta) && /MP3/.test(meta), meta);
+    await snap(page, 'popup-history');
+    const menus = await worker.evaluate(async () => Promise.all(['save-video', 'save-audio'].map(id =>
+      chrome.contextMenus.update(id, {}).then(() => true, () => false))));
+    ok('both right-click entries exist', menus.every(Boolean), JSON.stringify(menus));
     await page.close();
   },
 

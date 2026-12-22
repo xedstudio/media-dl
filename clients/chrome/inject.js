@@ -162,9 +162,9 @@
   if (!site) return;
 
   // ------------------------------------------------------------------ button component
-  const ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" ' +
-    'stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-    '<path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>';
+  const ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">' +
+    '<path d="M6.5 6h11L12 13.5Z" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/>' +
+    '<rect x="4.5" y="18" width="15" height="2.8" rx="1.4"/></svg>';
   const CSS = `
     :host{all:initial;display:inline-flex;vertical-align:middle;color:inherit;
       font:600 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}

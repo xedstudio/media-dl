@@ -1,21 +1,73 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><title>Media DL</title>
-<style>
-body{background:#101920;color:#f5fafb;width:320px;margin:20px;font:14px system-ui}
-header,div{display:flex;align-items:center;justify-content:space-between;gap:10px}
-strong{font-size:21px;letter-spacing:-.8px} small,summary{color:#72e6c2}
-input,select,button{box-sizing:border-box;border:1px solid #36505b;border-radius:10px;padding:11px;background:#1a2a34;color:inherit;font:inherit;width:100%;margin:7px 0}
-button{background:#72e6c2;color:#10272a;font-weight:700;cursor:pointer}
-button:disabled{opacity:.55}summary{cursor:pointer}p{overflow-wrap:anywhere;color:#b7cbd4}
-progress{width:100%;accent-color:#72e6c2}
-</style>
-<header><strong>↓ Media DL</strong><small>xedstudio.com</small></header>
-<p>Save from a page or shared link</p>
-<input id="url" type="url" placeholder="Paste a link" aria-label="Media URL">
-<div><select id="mode" aria-label="Format"><option value="video">Video</option><option value="audio">MP3</option></select>
-<select id="quality" aria-label="Resolution"><option value="best">Best available</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></div>
-<button id="start">Download</button>
-<progress hidden max="100"></progress><p role="status"></p>
-<details><summary>Pair device</summary>
-<input id="token" type="password" placeholder="One-time pairing code" aria-label="One-time pairing code"><button id="save">Pair device</button></details>
-<script src="vault.js"></script><script src="popup.js"></script></html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Media DL</title>
+<link rel="stylesheet" href="popup.css">
+
+<header>
+  <img src="icons/icon.svg" alt="" width="34" height="34">
+  <div class="brand">
+    <h1>Media DL</h1>
+    <p id="device">Not paired</p>
+  </div>
+  <button id="settings" class="icon" type="button" title="Pair device" aria-label="Pair device" aria-expanded="false"></button>
+</header>
+
+<section id="pairing" class="card" hidden>
+  <h2>Pair this browser</h2>
+  <p>Run <code>media-dl pair</code> on your server, then enter the one-time code.</p>
+  <form id="pair-form" class="row">
+    <input id="token" type="password" placeholder="Pairing code" aria-label="One-time pairing code" autocomplete="off">
+    <button id="save" class="primary">Pair</button>
+  </form>
+</section>
+
+<form id="composer" class="card">
+  <input id="url" type="url" placeholder="Paste a video or post link" aria-label="Media URL">
+  <div class="row">
+    <fieldset class="segmented" aria-label="Format">
+      <input type="radio" name="mode" id="mode-video" value="video" checked><label for="mode-video">Video</label>
+      <input type="radio" name="mode" id="mode-audio" value="audio"><label for="mode-audio">MP3</label>
+    </fieldset>
+    <select id="quality" aria-label="Resolution">
+      <option value="best">Best quality</option>
+      <option value="1080">1080p</option>
+      <option value="720">720p</option>
+      <option value="480">480p</option>
+    </select>
+  </div>
+  <button id="start" class="primary">Download</button>
+</form>
+
+<p id="status" role="status"></p>
+
+<main>
+  <section id="active-section" hidden>
+    <h2>Downloading</h2>
+    <ul id="active"></ul>
+  </section>
+
+  <section id="history-section">
+    <div class="heading">
+      <h2>History <span id="count"></span></h2>
+      <button id="clear" class="link" type="button" hidden>Clear all</button>
+    </div>
+    <div id="tools" hidden>
+      <input id="search" type="search" placeholder="Search history" aria-label="Search history">
+      <div id="filters" role="group" aria-label="Filter">
+        <button type="button" data-filter="all" aria-pressed="true">All</button>
+        <button type="button" data-filter="video" aria-pressed="false">Video</button>
+        <button type="button" data-filter="audio" aria-pressed="false">MP3</button>
+      </div>
+    </div>
+    <ul id="history"></ul>
+    <div id="empty">
+      <img src="icons/icon.svg" alt="" width="48" height="48">
+      <p></p>
+    </div>
+  </section>
+</main>
+
+<script src="vault.js"></script>
+<script src="popup.js"></script>
+</html>
