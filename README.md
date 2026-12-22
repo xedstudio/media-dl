@@ -13,10 +13,16 @@ cd /root/projects/media-dl
 ./run.sh        # start the API in the foreground (http://127.0.0.1:8765)
 ```
 
-**YouTube prerequisites:** Node.js (v20+) and the `yt-dlp-ejs` package (installed by `setup.sh`).
-Recent yt-dlp releases solve YouTube's JS challenges with Node.js +
-[EJS](https://github.com/yt-dlp/yt-dlp/wiki/EJS); without them formats are missing and downloads
-fail with `403 Forbidden` or "Requested format is not available".
+**YouTube prerequisites:** Node.js (v20+), `yt-dlp-ejs`, and `bgutil-ytdlp-pot-provider`
+(installed by `setup.sh`). Recent yt-dlp releases solve YouTube's JS challenges with Node.js +
+[EJS](https://github.com/yt-dlp/yt-dlp/wiki/EJS). On datacenter/VPS IPs where YouTube returns
+"Sign in to confirm you're not a bot", run the local PO-token sidecar so `tv_simply` can fetch
+full DASH/4K/audio formats without cookies (with `web_embedded` as an HLS fallback):
+
+```bash
+docker run --name bgutil-pot -d --init --restart unless-stopped \
+  -p 127.0.0.1:4416:4416 brainicism/bgutil-ytdlp-pot-provider:2.0.2
+```
 
 ### As a service (systemd)
 
@@ -151,6 +157,8 @@ Export cookies from a logged-in browser (e.g. the "Get cookies.txt LOCALLY" exte
 | `MAX_PARALLEL` | `3` | Concurrent downloads |
 | `MAX_QUEUE` | `50` | Max queued + running jobs (429 beyond that) |
 | `PROXY` | — | `http://user:pass@host:port` outbound proxy |
+| `YT_PLAYER_CLIENTS` | auto | Comma-separated yt-dlp YouTube player clients (defaults to `tv_simply,web_embedded`, or `default,tv_simply,web_embedded` when YouTube cookies are present) |
+| `POT_SERVER_URL` | `http://127.0.0.1:4416` | Override bgutil PO-token HTTP server URL |
 | `API_TOKEN` | — | If set, all `/api/*` except health/docs/openapi (WS included) need `X-API-Token`, `Authorization: Bearer …` or `?token=` |
 | `ROOT_PATH` | — | Reverse-proxy path prefix (e.g. `/media`); docs and `links` follow it |
 | `GALLERY_TIMEOUT` | `600` | gallery-dl timeout (s) |

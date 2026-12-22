@@ -34,16 +34,68 @@ class _JobCancelled(Exception):
     """A running job was cancelled by the user."""
 
 
+MIN_NODE_MAJOR = 20
+
+
+def _node_version(path: str) -> tuple[int, ...] | None:
+    try:
+        out = subprocess.check_output([path, "--version"], text=True, timeout=5, stderr=subprocess.DEVNULL).strip()
+        m = re.match(r"v?(\d+)\.(\d+)\.(\d+)", out)
+        return tuple(int(x) for x in m.groups()) if m else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _find_node() -> str | None:
-    """A JavaScript runtime is required to solve YouTube's JS challenges."""
+    """Find a Node.js >= 20 binary for yt-dlp-ejs YouTube JS challenge solving."""
+    candidates: list[str] = []
+    env_node = os.environ.get("NODE_BIN", "").strip()
+    if env_node:
+        candidates.append(env_node)
     p = shutil.which("node")
     if p:
-        return p
-    for cand in ("/usr/local/bin/node", "/usr/bin/node", "/opt/homebrew/bin/node"):
-        if Path(cand).exists():
+        candidates.append(p)
+    for nvm_root in (Path("/root/.nvm/versions/node"), Path.home() / ".nvm/versions/node"):
+        if nvm_root.exists():
+            nvm_hits = sorted(
+                nvm_root.glob("*/bin/node"),
+                key=lambda x: [int(n) for n in re.findall(r"\d+", x.parent.parent.name)],
+                reverse=True,
+            )
+            candidates.extend(str(h) for h in nvm_hits)
+    candidates.extend(("/usr/local/bin/node", "/usr/bin/node", "/opt/homebrew/bin/node"))
+
+    seen: set[str] = set()
+    for cand in candidates:
+        if not cand or cand in seen or not Path(cand).exists():
+            continue
+        seen.add(cand)
+        ver = _node_version(cand)
+        if ver and ver[0] >= MIN_NODE_MAJOR:
             return cand
-    hits = sorted(Path("/root/.nvm/versions/node").glob("*/bin/node")) if Path("/root/.nvm/versions/node").exists() else []
-    return str(hits[-1]) if hits else None
+    return None
+
+
+_YTDLP_PLUGINS_LOCK = threading.Lock()
+_YTDLP_PLUGINS_READY = False
+
+
+def _ensure_ytdlp_plugins() -> None:
+    """Load yt-dlp plugins once under a lock so concurrent workers do not race."""
+    global _YTDLP_PLUGINS_READY
+    if _YTDLP_PLUGINS_READY:
+        return
+    with _YTDLP_PLUGINS_LOCK:
+        if _YTDLP_PLUGINS_READY:
+            return
+        try:
+            import yt_dlp.plugins as ytdlp_plugins
+
+            if hasattr(ytdlp_plugins, "load_all_plugins"):
+                ytdlp_plugins.load_all_plugins()
+        except Exception:  # noqa: BLE001
+            pass
+        _YTDLP_PLUGINS_READY = True
 
 
 NODE_BIN = _find_node()
@@ -55,6 +107,8 @@ PROXY_URL = (
     or os.environ.get("http_proxy")
     or ""
 ).strip()
+YT_PLAYER_CLIENTS = [c.strip() for c in os.environ.get("YT_PLAYER_CLIENTS", "").split(",") if c.strip()]
+POT_SERVER_URL = os.environ.get("POT_SERVER_URL", "").strip()
 
 QUALITIES = ["best", "2160", "1440", "1080", "720", "480", "360"]
 
@@ -104,6 +158,43 @@ def _quality_height(quality: str) -> int | None:
         return int(quality)
     except ValueError:
         return None
+
+
+def _has_youtube_cookies() -> bool:
+    """True when cookies.txt contains at least one YouTube domain entry."""
+    try:
+        if not COOKIES_FILE.exists() or COOKIES_FILE.stat().st_size == 0:
+            return False
+        for line in COOKIES_FILE.read_text(encoding="utf-8", errors="ignore").splitlines():
+            s = line.strip()
+            if not s or s.startswith("#"):
+                continue
+            domain = s.split("\t", 1)[0].lower()
+            if "youtube.com" in domain or "youtu.be" in domain:
+                return True
+    except OSError:
+        return False
+    return False
+
+
+def _youtube_extractor_args() -> dict[str, dict[str, list[str]]]:
+    """YouTube player clients and optional PO-token server config.
+
+    On datacenter IPs yt-dlp's default unauthenticated clients often hit
+    "Sign in to confirm you're not a bot". `tv_simply` (with bgutil PO tokens)
+    returns full DASH/audio formats and `web_embedded` provides an HLS fallback.
+    When YouTube cookies are present, try `default` first for restricted videos.
+    """
+    if YT_PLAYER_CLIENTS:
+        clients = list(YT_PLAYER_CLIENTS)
+    elif _has_youtube_cookies():
+        clients = ["default", "tv_simply", "web_embedded"]
+    else:
+        clients = ["tv_simply", "web_embedded"]
+    args: dict[str, dict[str, list[str]]] = {"youtube": {"player_client": clients}}
+    if POT_SERVER_URL:
+        args["youtubepot-bgutilhttp"] = {"base_url": [POT_SERVER_URL]}
+    return args
 
 
 def build_format(mode: str, quality: str) -> str:
@@ -356,6 +447,8 @@ class Downloader:
     def _run_ytdlp(self, job: Job) -> None:
         import yt_dlp
 
+        _ensure_ytdlp_plugins()
+
         # Audio jobs go to a separate subfolder so audio extraction cannot collide
         # with (and delete) the mp4 of the same video.
         source_dir = DOWNLOAD_DIR / job.owner / job.source / ("Audio" if job.mode == "audio" else "")
@@ -468,6 +561,8 @@ class Downloader:
 
         if COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 0:
             opts["cookiefile"] = str(COOKIES_FILE)
+        if job.source == "YouTube":
+            opts["extractor_args"] = _youtube_extractor_args()
 
         video_id = ""
         with yt_dlp.YoutubeDL(opts) as ydl:

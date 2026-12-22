@@ -206,6 +206,7 @@ def health() -> dict[str, Any]:
         version = "yok"
     free = shutil.disk_usage(DOWNLOAD_DIR).free if DOWNLOAD_DIR.exists() else 0
     ejs = importlib.util.find_spec("yt_dlp_ejs") is not None
+    pot = importlib.util.find_spec("yt_dlp_plugins.extractor.getpot_bgutil") is not None
     return {
         "ok": True,
         "version": VERSION,
@@ -213,6 +214,7 @@ def health() -> dict[str, Any]:
         "ffmpeg": bool(shutil.which("ffmpeg")),
         "js_runtime": bool(NODE_BIN),
         "ejs": ejs,
+        "pot_provider": pot,
         "youtube": bool(NODE_BIN and ejs),
         "cookies": COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 0,
         "proxy": bool(PROXY_URL),

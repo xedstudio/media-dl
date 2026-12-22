@@ -410,6 +410,46 @@ check("offline-channel error is friendly",
       "not live" in core._short_error(RuntimeError("[kick:live] x: The channel is not currently live")).lower())
 wait_until(lambda: d._active == 0, 5)
 
+# ---------------------------------------------------------------- YouTube extractor args
+print("YouTube) player_client & PO-token config")
+orig_cookies = core.COOKIES_FILE
+orig_clients = list(core.YT_PLAYER_CLIENTS)
+orig_pot = core.POT_SERVER_URL
+try:
+    core.YT_PLAYER_CLIENTS = []
+    core.POT_SERVER_URL = ""
+    core.COOKIES_FILE = TMP / "missing_cookies.txt"
+    check("no cookies -> tv_simply, web_embedded",
+          core._youtube_extractor_args() == {"youtube": {"player_client": ["tv_simply", "web_embedded"]}})
+
+    ig_cookies = TMP / "ig_cookies.txt"
+    ig_cookies.write_text("# Netscape HTTP Cookie File\n.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tx\n")
+    core.COOKIES_FILE = ig_cookies
+    check("instagram-only cookies keep cookieless YouTube clients",
+          core._youtube_extractor_args() == {"youtube": {"player_client": ["tv_simply", "web_embedded"]}})
+
+    yt_cookies = TMP / "yt_cookies.txt"
+    yt_cookies.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tx\n")
+    core.COOKIES_FILE = yt_cookies
+    check("youtube cookies try default first with fallback",
+          core._youtube_extractor_args() == {"youtube": {"player_client": ["default", "tv_simply", "web_embedded"]}})
+
+    core.YT_PLAYER_CLIENTS = ["mweb"]
+    core.POT_SERVER_URL = "http://127.0.0.1:4499"
+    check("env overrides player_client and POT server URL",
+          core._youtube_extractor_args() == {
+              "youtube": {"player_client": ["mweb"]},
+              "youtubepot-bgutilhttp": {"base_url": ["http://127.0.0.1:4499"]},
+          })
+finally:
+    core.COOKIES_FILE = orig_cookies
+    core.YT_PLAYER_CLIENTS = orig_clients
+    core.POT_SERVER_URL = orig_pot
+
+node_ver = core._node_version(core.NODE_BIN) if core.NODE_BIN else None
+check("detected Node.js is >= 20 for yt-dlp-ejs",
+      bool(node_ver and node_ver[0] >= core.MIN_NODE_MAJOR), f"NODE_BIN={core.NODE_BIN} ver={node_ver}")
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nResult: {PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)
