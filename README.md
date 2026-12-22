@@ -241,9 +241,17 @@ the buttons are injected; nothing from those pages is sent anywhere except the l
 
 ### Android 10+
 
-Install the signed `dist/media-dl.apk`. From Instagram or another app choose
-**Share → More → Media DL** for a text link. Pair in Media DL before sharing. Shares start a background download without opening the main screen. Unpaired devices show a reminder and require sharing again. For manually pasted URLs, tap **Download video**. Allow notifications to follow progress.
-You can also paste a URL manually. Files appear in **Downloads / Media DL**.
+Install the signed `dist/media-dl.apk` (2.0 updates an installed copy in place). From Instagram or
+another app choose **Share → More → Media DL** for a text link, or **Media DL · MP3** to get audio
+whatever format is selected in the app. Pair in Media DL before sharing. Shares start a background
+download without opening the main screen. Unpaired devices show a reminder and require sharing
+again. For manually pasted URLs, tap **Download video**. Allow notifications to follow progress.
+Files appear in **Movies**, **Pictures** or **Music / Media DL**, or in **Downloads / Media DL** with
+*Save to Gallery* off.
+
+The app keeps a searchable history (up to 300 entries, filterable by video / MP3, light and dark
+theme). Tap an entry to open it; **⋮** offers share, download again, copy link and remove. Removing
+or clearing only forgets the entry, the file stays on the phone.
 Sharing a raw video attachment is not supported.
 
 ### Build and test
@@ -263,4 +271,6 @@ node tests/chrome.test.cjs
 PLAYWRIGHT_DIR=/path/to/dir/with/playwright node tests/e2e/extension.e2e.mjs
 javac -d dist clients/android/SharedLink.java tests/SharedLinkTest.java
 java -cp dist com.xedstudio.mediadl.SharedLinkTest
+javac -d dist clients/android/HistoryRules.java tests/HistoryRulesTest.java
+java -cp dist com.xedstudio.mediadl.HistoryRulesTest
 ```

@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.xedstudio.mediadl"
-    android:versionCode="6"
-    android:versionName="1.5">
+    android:versionCode="7"
+    android:versionName="2.0">
 
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
 
@@ -43,6 +43,18 @@
                 <data android:mimeType="text/*"/>
             </intent-filter>
         </activity>
+
+        <activity-alias
+            android:name=".ShareAudio"
+            android:targetActivity=".Share"
+            android:label="Media DL · MP3"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/*"/>
+            </intent-filter>
+        </activity-alias>
 
         <service
             android:name=".Transfer"

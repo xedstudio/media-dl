@@ -30,8 +30,10 @@ public final class Share extends Activity {
             } else if (!Vault.isPaired(prefs)) {
                 Toast.makeText(this, "Open Media DL to pair this device, then share again.", Toast.LENGTH_LONG).show();
             } else {
-                String mode = prefs.getString(Transfer.PREF_MODE, "video");
-                startForegroundService(Transfer.downloadIntent(this, url, null, null));
+                // The "MP3" share entry is an alias of this activity; the plain one uses the chosen format.
+                boolean mp3 = intent.getComponent() != null && intent.getComponent().getClassName().endsWith(".ShareAudio");
+                String mode = mp3 ? "audio" : prefs.getString(Transfer.PREF_MODE, "video");
+                startForegroundService(Transfer.downloadIntent(this, url, mode, null));
                 String note = "audio".equals(mode)
                     ? "Media DL · downloading MP3 in background"
                     : "Media DL · downloading in background";

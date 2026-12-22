@@ -26,6 +26,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -53,6 +54,8 @@ public class Transfer extends Service {
     static final String KEY_PROGRESS = "active_progress";
     static final String KEY_LABEL = "active_label";
     static final String KEY_QUEUE = "active_queue";
+    static final String KEY_TITLE = "active_title";
+    static final String KEY_THUMB = "active_thumb";
     static final String KEY_STATUS = "status";
     static final String KEY_ERROR = "status_error";
 
@@ -248,6 +251,8 @@ public class Transfer extends Service {
             .putString(KEY_STAGE, "")
             .putInt(KEY_PROGRESS, -1)
             .putInt(KEY_QUEUE, 0)
+            .remove(KEY_TITLE)
+            .remove(KEY_THUMB)
             .apply();
     }
 
@@ -311,21 +316,41 @@ public class Transfer extends Service {
             "Preparing download…", -1, true));
 
         queue.execute(() -> {
+            // What is known about this job so far; becomes its history entry.
+            History.Entry record = new History.Entry();
+            record.id = UUID.randomUUID().toString();
+            record.url = targetUrl;
+            record.mode = targetMode;
+            record.quality = targetQuality;
+            record.source = platform;
             try {
+                prefs.edit().remove(KEY_TITLE).remove(KEY_THUMB).apply();
                 if (cancelRequested) {
                     setFinalStatus("Cancelled", false);
                     return;
                 }
                 String token = Vault.read(prefs);
                 updateProgress(platform, "Submitting request…", -1, true);
-                runDownload(token, targetUrl, targetMode, targetQuality, platform);
+                runDownload(token, record, platform);
             } catch (CancellationException e) {
                 setFinalStatus("Download cancelled", false);
             } catch (Exception e) {
                 String msg = e.getMessage();
                 if (msg == null || msg.trim().isEmpty()) msg = e.getClass().getSimpleName();
-                setFinalStatus("Failed · " + msg, true);
-                notifyFailure(targetUrl, targetMode, targetQuality, msg);
+                if (cancelRequested) {
+                    // Cancelling drops the connection, which surfaces as an I/O error.
+                    setFinalStatus("Download cancelled", false);
+                } else {
+                    // Files saved before the failure already have their own entry; history keeps both.
+                    record.id = UUID.randomUUID().toString();
+                    record.error = msg;
+                    record.uris.clear();
+                    record.size = 0;
+                    record.timestamp = System.currentTimeMillis();
+                    History.add(prefs, record);
+                    setFinalStatus("Failed · " + msg, true);
+                    notifyFailure(targetUrl, targetMode, targetQuality, msg);
+                }
             } finally {
                 activeJobId = null;
                 activeConn = null;
@@ -360,7 +385,7 @@ public class Transfer extends Service {
         conn.setInstanceFollowRedirects(false);
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(45000);
-        conn.setRequestProperty("User-Agent", "MediaDL-Android/1.4");
+        conn.setRequestProperty("User-Agent", "MediaDL-Android/2.0");
         if (token != null) conn.setRequestProperty("X-API-Token", token);
         try {
             if (body != null) {
@@ -443,7 +468,19 @@ public class Transfer extends Service {
         }
     }
 
-    private void runDownload(String token, String url, String mode, String quality, String platform) throws Exception {
+    /** Copies what the server knows about the media into the entry and the running card. */
+    private void describe(History.Entry record, JSONObject job) {
+        record.title = job.optString("title", record.title);
+        record.uploader = job.optString("uploader", record.uploader);
+        record.thumbnail = job.optString("thumbnail", record.thumbnail);
+        record.duration = job.optLong("duration", record.duration);
+        prefs.edit().putString(KEY_TITLE, record.title).putString(KEY_THUMB, record.thumbnail).apply();
+    }
+
+    private void runDownload(String token, History.Entry record, String platform) throws Exception {
+        String url = record.url;
+        String mode = record.mode;
+        String quality = record.quality;
         checkCancelled();
         JSONObject body = new JSONObject()
             .put("url", url)
@@ -468,23 +505,37 @@ public class Transfer extends Service {
             String label = "queued".equals(state)
                 ? "Queued on server…"
                 : ("audio".equals(mode) ? "Converting MP3" : "Downloading") + (pct > 0 ? " · " + pct + "%" : "…");
+            describe(record, job);
             updateProgress(platform, label, "queued".equals(state) || pct <= 0 ? -1 : pct, false);
             job = api(pollPath, null, token);
         }
 
         checkCancelled();
+        describe(record, job);
         JSONArray files = job.getJSONArray("links");
         if (files.length() == 0) throw new IOException("No media found");
 
         boolean toGallery = prefs.getBoolean(PREF_GALLERY, true);
         SavedFile first = null;
-        for (int i = 0; i < files.length(); i++) {
-            checkCancelled();
-            SavedFile saved = saveFile(token, files.getString(i), i + 1, files.length(), platform, toGallery);
-            if (first == null) first = saved;
-            History.add(prefs, new History.Entry(
-                saved.name, saved.uri.toString(), saved.mime, saved.size,
-                saved.folder, platform, System.currentTimeMillis()));
+        try {
+            for (int i = 0; i < files.length(); i++) {
+                checkCancelled();
+                SavedFile saved = saveFile(token, files.getString(i), i + 1, files.length(), platform, toGallery);
+                if (first == null) {
+                    first = saved;
+                    record.name = saved.name;
+                    record.mime = saved.mime;
+                    record.folder = saved.folder;
+                }
+                record.uris.add(saved.uri.toString());
+                record.size += saved.size;
+            }
+        } finally {
+            // Also after a partial gallery: what reached the device stays listed.
+            if (first != null) {
+                record.timestamp = System.currentTimeMillis();
+                History.add(prefs, record);
+            }
         }
 
         if (first != null) {

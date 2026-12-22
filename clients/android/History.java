@@ -11,96 +11,121 @@ import org.json.JSONObject;
 final class History {
     static final String KEY_JSON = "history_json";
     static final String KEY_SEQ = "history_seq";
-    private static final int MAX_ITEMS = 30;
+    private static final int MAX_ITEMS = 300;
 
+    /** One download job. Entries written by 1.x only have a name, uri, mime, size, folder, source and ts. */
     static final class Entry {
-        final String name;
-        final String uri;
-        final String mime;
-        final long size;
-        final String folder;
-        final String source;
-        final long timestamp;
+        String id = "";
+        String url = "";
+        String mode = "video";
+        String quality = "best";
+        String title = "";
+        String uploader = "";
+        String thumbnail = "";
+        String source = "";
+        String name = "";
+        String mime = "";
+        String folder = "";
+        String error = "";
+        final List<String> uris = new ArrayList<>();
+        long size;
+        long duration;
+        long timestamp;
 
-        Entry(String name, String uri, String mime, long size, String folder, String source, long timestamp) {
-            this.name = name;
-            this.uri = uri;
-            this.mime = mime;
-            this.size = size;
-            this.folder = folder;
-            this.source = source;
-            this.timestamp = timestamp;
+        boolean failed() { return !error.isEmpty(); }
+
+        boolean audio() { return "audio".equals(mode) || mime.startsWith("audio/"); }
+
+        String uri() { return uris.isEmpty() ? "" : uris.get(0); }
+
+        String displayTitle() {
+            if (!title.isEmpty()) return title;
+            if (!name.isEmpty()) return name.replaceFirst("(\\s\\[[^\\]]*\\])?\\.\\w+$", "");
+            return url.replaceFirst("^https?://(www\\.)?", "");
         }
 
-        String kindBadge() {
-            if (mime != null) {
-                if (mime.startsWith("video/")) return "VIDEO";
-                if (mime.startsWith("audio/")) return "MP3";
-                if (mime.startsWith("image/")) return "PHOTO";
+        private JSONObject toJson() throws Exception {
+            return new JSONObject()
+                .put("id", id).put("url", url).put("mode", mode).put("quality", quality)
+                .put("title", title).put("uploader", uploader).put("thumbnail", thumbnail)
+                .put("source", source).put("name", name).put("mime", mime).put("folder", folder)
+                .put("error", error).put("uris", new JSONArray(uris))
+                .put("size", size).put("duration", duration).put("ts", timestamp);
+        }
+
+        private static Entry fromJson(JSONObject o) {
+            Entry e = new Entry();
+            e.url = o.optString("url", "");
+            e.title = o.optString("title", "");
+            e.uploader = o.optString("uploader", "");
+            e.thumbnail = o.optString("thumbnail", "");
+            e.source = o.optString("source", "");
+            e.name = o.optString("name", "");
+            e.mime = o.optString("mime", "");
+            e.folder = o.optString("folder", "");
+            e.error = o.optString("error", "");
+            e.mode = o.optString("mode", e.mime.startsWith("audio/") ? "audio" : "video");
+            e.quality = o.optString("quality", "best");
+            e.size = o.optLong("size", 0L);
+            e.duration = o.optLong("duration", 0L);
+            e.timestamp = o.optLong("ts", 0L);
+            JSONArray uris = o.optJSONArray("uris");
+            if (uris != null) {
+                for (int i = 0; i < uris.length(); i++) e.uris.add(uris.optString(i));
+            } else if (!o.optString("uri", "").isEmpty()) {
+                e.uris.add(o.optString("uri"));
             }
-            return "FILE";
+            e.id = o.optString("id", e.timestamp + ":" + e.uri());
+            return e;
         }
     }
 
     static synchronized void add(SharedPreferences prefs, Entry entry) {
-        JSONArray existing = readArray(prefs);
-        JSONArray next = new JSONArray();
-        try {
-            JSONObject obj = new JSONObject();
-            obj.put("name", entry.name);
-            obj.put("uri", entry.uri);
-            obj.put("mime", entry.mime == null ? "application/octet-stream" : entry.mime);
-            obj.put("size", entry.size);
-            obj.put("folder", entry.folder);
-            obj.put("source", entry.source);
-            obj.put("ts", entry.timestamp);
-            next.put(obj);
-            for (int i = 0; i < existing.length() && next.length() < MAX_ITEMS; i++) {
-                next.put(existing.get(i));
+        List<Entry> next = new ArrayList<>();
+        next.add(entry);
+        for (Entry old : list(prefs)) {
+            if (!HistoryRules.replaces(entry.url, entry.mode, entry.failed(), old.url, old.mode, old.failed())) {
+                next.add(old);
             }
-        } catch (Exception ignored) {
-            return;
         }
-        prefs.edit()
-            .putString(KEY_JSON, next.toString())
-            .putLong(KEY_SEQ, System.currentTimeMillis())
-            .apply();
+        write(prefs, next);
+    }
+
+    static synchronized void remove(SharedPreferences prefs, String id) {
+        List<Entry> next = list(prefs);
+        next.removeIf(entry -> entry.id.equals(id));
+        write(prefs, next);
     }
 
     static synchronized List<Entry> list(SharedPreferences prefs) {
-        JSONArray arr = readArray(prefs);
-        List<Entry> out = new ArrayList<>(arr.length());
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject o = arr.optJSONObject(i);
-            if (o == null) continue;
-            out.add(new Entry(
-                o.optString("name", "media"),
-                o.optString("uri", ""),
-                o.optString("mime", "application/octet-stream"),
-                o.optLong("size", 0L),
-                o.optString("folder", "Media DL"),
-                o.optString("source", ""),
-                o.optLong("ts", 0L)
-            ));
+        List<Entry> out = new ArrayList<>();
+        try {
+            JSONArray array = new JSONArray(prefs.getString(KEY_JSON, "[]"));
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject o = array.optJSONObject(i);
+                if (o != null) out.add(Entry.fromJson(o));
+            }
+        } catch (Exception ignored) {
+            // An unreadable list shows as empty.
         }
         return out;
     }
 
     static synchronized void clear(SharedPreferences prefs) {
-        prefs.edit()
-            .remove(KEY_JSON)
-            .putLong(KEY_SEQ, System.currentTimeMillis())
-            .apply();
+        write(prefs, new ArrayList<>());
     }
 
-    private static JSONArray readArray(SharedPreferences prefs) {
-        String raw = prefs.getString(KEY_JSON, "");
-        if (raw == null || raw.isEmpty()) return new JSONArray();
+    private static void write(SharedPreferences prefs, List<Entry> entries) {
+        JSONArray array = new JSONArray();
         try {
-            return new JSONArray(raw);
+            for (int i = 0; i < entries.size() && i < MAX_ITEMS; i++) array.put(entries.get(i).toJson());
         } catch (Exception e) {
-            return new JSONArray();
+            return;
         }
+        prefs.edit()
+            .putString(KEY_JSON, array.toString())
+            .putLong(KEY_SEQ, prefs.getLong(KEY_SEQ, 0L) + 1)
+            .apply();
     }
 
     static String platformOf(String url) {
@@ -133,14 +158,4 @@ final class History {
         return String.format(Locale.US, "%.2f GB", mb / 1024.0);
     }
 
-    static String formatAge(long ts) {
-        if (ts <= 0) return "";
-        long diffSec = Math.max(0, (System.currentTimeMillis() - ts) / 1000L);
-        if (diffSec < 60) return "just now";
-        long min = diffSec / 60;
-        if (min < 60) return min + "m ago";
-        long hr = min / 60;
-        if (hr < 24) return hr + "h ago";
-        return (hr / 24) + "d ago";
-    }
 }
